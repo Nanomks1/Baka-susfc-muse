@@ -1,1 +1,70 @@
+name: Build BakaSU kernel zip
 
+# You can start this build yourself any time:
+#   GitHub repo -> Actions tab -> "Build BakaSU kernel zip" -> Run workflow
+# It also runs by itself once a week so a fresh zip is always waiting.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bakasu_ref:
+        description: "BakaSU version (commit ID). Leave empty to use the pinned one in build.sh"
+        required: false
+        default: ""
+      kernel_branch:
+        description: "LineageOS kernel branch"
+        required: false
+        default: "lineage-24.0"
+      susfs:
+        description: "SUSFS hiding layer (test build). Leave unticked for the normal plain build"
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    # Every Monday at 06:00 UTC. Delete these two lines if you only
+    # want manual builds.
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Get the builder files
+        uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq flex bison bc libelf-dev libssl-dev cpio lz4 zip file
+
+      # The compiler download is big, so keep it between runs.
+      - name: Cache the compiler
+        uses: actions/cache@v4
+        with:
+          path: work/toolchain
+          key: clang-r596125
+
+      - name: Build the kernel zip
+        id: build
+        env:
+          BAKASU_REF: ${{ inputs.bakasu_ref }}
+          KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
+          SUSFS: ${{ inputs.susfs && '1' || '0' }}
+        run: |
+          # An empty BAKASU_REF means "use the pinned version in build.sh".
+          if [ -z "$BAKASU_REF" ]; then unset BAKASU_REF; fi
+          bash build.sh
+
+      - name: Upload the flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.build.outputs.zip_name }}
+          path: |
+            out/*.zip
+            out/*.sha256
+          if-no-files-found: error
+          retention-days: 90
