@@ -15,15 +15,19 @@ on:
         description: "LineageOS kernel branch"
         required: false
         default: "lineage-24.0"
+      kernel_commit_pin:
+        description: "Exact kernel commit ID. Leave empty: builder auto-detects it from the latest LineageOS build"
+        required: false
+        default: ""
       susfs:
         description: "SUSFS hiding layer (test build). Leave unticked for the normal plain build"
         required: false
         type: boolean
         default: false
   schedule:
-    # Every Monday at 06:00 UTC. Delete these two lines if you only
+    # Every Tuesday at 06:00 UTC, after the weekly LineageOS build. Delete these two lines if you only
     # want manual builds.
-    - cron: "0 6 * * 1"
+    - cron: "0 6 * * 2"
 
 permissions:
   contents: read
@@ -53,6 +57,7 @@ jobs:
         env:
           BAKASU_REF: ${{ inputs.bakasu_ref }}
           KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
+          KERNEL_COMMIT_PIN: ${{ inputs.kernel_commit_pin }}
           SUSFS: ${{ inputs.susfs && '1' || '0' }}
         run: |
           # An empty BAKASU_REF means "use the pinned version in build.sh".
