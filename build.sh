@@ -23,6 +23,14 @@ BAKASU_REF="${BAKASU_REF:-963810b7a14406599ced98b8d64107921b01a951}"
 # unless you move to a newer LineageOS version.
 KERNEL_BRANCH="${KERNEL_BRANCH:-lineage-24.0}"
 
+# Exact kernel commit to build. Leave empty (the normal case):
+# the builder asks LineageOS which kernel commit its LATEST oscar
+# build actually shipped, and builds exactly that one. This matters
+# because the branch can move ahead of the released build, and a zip
+# built from a newer commit will not match the phone. Only set this
+# if Muse tells you a specific commit ID to pin.
+KERNEL_COMMIT_PIN="${KERNEL_COMMIT_PIN:-}"
+
 # SUSFS hiding layer: 0 = plain BakaSU (default, proven), 1 = BakaSU
 # + SUSFS v2.4.0 test build. On GitHub you pick this with the
 # "SUSFS" tick box when running the workflow; you never edit it here.
@@ -82,16 +90,50 @@ clang --version | head -1
 # ---------------------------------------------------------------------
 log "2/7 Downloading the LineageOS kernel ($KERNEL_BRANCH)"
 # ---------------------------------------------------------------------
+# Work out the exact kernel commit the latest released LineageOS
+# oscar build shipped, from its official build manifest. Building
+# that exact commit is what makes the zip match the phone.
+TARGET_KERNEL_COMMIT="$KERNEL_COMMIT_PIN"
+if [ -z "$TARGET_KERNEL_COMMIT" ]; then
+  TARGET_KERNEL_COMMIT="$(python3 - <<'PYEOF' 2>/dev/null || true
+import json, re, urllib.request
+api = "https://download.lineageos.org/api/v2/devices/oscar/builds"
+builds = json.load(urllib.request.urlopen(api, timeout=30))
+latest = builds[0]
+manifest_url = [f["url"] for f in latest["files"]
+                if f["filename"] == "build-manifest.xml"][0]
+xml = urllib.request.urlopen(manifest_url, timeout=30).read().decode()
+m = re.search(r'android_kernel_realme_sm6375"[^>]*revision="([0-9a-f]{40})"', xml)
+print(m.group(1) if m else "")
+PYEOF
+)"
+fi
+if [ -n "$TARGET_KERNEL_COMMIT" ]; then
+  echo "Building exact kernel commit: $TARGET_KERNEL_COMMIT"
+else
+  echo "WARNING: could not read the LineageOS build manifest;"
+  echo "falling back to the newest commit on $KERNEL_BRANCH."
+  echo "Check the kernel hash on the phone before flashing this zip!"
+fi
 if [ -d kernel/.git ]; then
   # Reuse an earlier download (faster reruns); reset it to a clean
   # state but keep kernel/out so recompiling is incremental.
-  git -C kernel fetch --depth 1 origin "$KERNEL_BRANCH"
+  if [ -n "$TARGET_KERNEL_COMMIT" ]; then
+    git -C kernel fetch --depth 1 origin "$TARGET_KERNEL_COMMIT"
+  else
+    git -C kernel fetch --depth 1 origin "$KERNEL_BRANCH"
+  fi
   if [ "$(git -C kernel rev-parse HEAD)" = "$(git -C kernel rev-parse FETCH_HEAD)" ]; then
     git -C kernel checkout -q -- .
   else
     git -C kernel checkout -q -f FETCH_HEAD
   fi
   git -C kernel clean -fdx -e out
+elif [ -n "$TARGET_KERNEL_COMMIT" ]; then
+  git init -q kernel
+  git -C kernel remote add origin "$KERNEL_REPO"
+  git -C kernel fetch --depth 1 origin "$TARGET_KERNEL_COMMIT"
+  git -C kernel checkout -q -f FETCH_HEAD
 else
   git clone --depth 1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
 fi

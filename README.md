@@ -47,7 +47,7 @@ the same way your app builds work.
    fingerprint, and the BakaSU version. The fingerprint lets you check
    the file was not damaged: it must match the `.sha256` file.
 
-A fresh build also runs automatically every Monday, so there is
+A fresh build also runs automatically every Tuesday (after the weekly LineageOS build), so there is
 usually a recent zip waiting for you in the Actions tab. The weekly
 automatic build is always the normal plain build (no SUSFS).
 
