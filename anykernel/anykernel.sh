@@ -17,7 +17,7 @@ do.systemless=1
 do.cleanup=1
 do.cleanuponabort=0
 device.name1=oscar
-supported.versions=
+supported.versions=17
 supported.patchlevels=
 supported.vendorpatchlevels=
 '; } # end properties
@@ -28,7 +28,7 @@ supported.vendorpatchlevels=
 BLOCK=boot;
 IS_SLOT_DEVICE=1;
 RAMDISK_COMPRESSION=auto;
-PATCH_VBMETA_FLAG=auto;
+PATCH_VBMETA_FLAG=0;
 NO_MAGISK_CHECK=1;
 
 # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
