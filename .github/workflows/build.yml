@@ -2,7 +2,6 @@ name: Build BakaSU kernel zip
 
 # You can start this build yourself any time:
 #   GitHub repo -> Actions tab -> "Build BakaSU kernel zip" -> Run workflow
-# It also runs by itself once a week so a fresh zip is always waiting.
 
 on:
   workflow_dispatch:
@@ -24,13 +23,21 @@ on:
         required: false
         type: boolean
         default: false
-  schedule:
-    # Every Tuesday at 06:00 UTC, after the weekly LineageOS build. Delete these two lines if you only
-    # want manual builds.
-    - cron: "0 6 * * 2"
+      publish_release:
+        description: "Publish a GitHub Release with the ready zip (permanent download page)"
+        required: false
+        type: boolean
+        default: true
+  # No automatic schedule: builds run only when a person starts
+  # them with "Run workflow", so every zip is a deliberate choice.
 
 permissions:
-  contents: read
+  contents: write  # write is only for publishing the Release
+
+# One build at a time, so artifacts can never be confused.
+concurrency:
+  group: bakasu-build
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -43,7 +50,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq flex bison bc libelf-dev libssl-dev cpio lz4 zip file
+          sudo apt-get install -y -qq flex bison bc libelf-dev libssl-dev cpio lz4 zip unzip file
 
       # The compiler download is big, so keep it between runs.
       - name: Cache the compiler
@@ -71,5 +78,73 @@ jobs:
           path: |
             out/*.zip
             out/*.sha256
+            out/BUILD-INFO.txt
           if-no-files-found: error
           retention-days: 90
+
+      - name: Show exactly what was built
+        run: |
+          {
+            echo "## BakaSU kernel zip — what is inside"
+            echo ""
+            echo "| Item | Exact version |"
+            echo "|---|---|"
+            echo "| Zip file | \`${{ steps.build.outputs.zip_name }}\` |"
+            echo "| SHA256 | \`${{ steps.build.outputs.zip_sha256 }}\` |"
+            echo "| LineageOS build it matches | \`${{ steps.build.outputs.los_build }}\` |"
+            echo "| Kernel | \`${{ steps.build.outputs.kernel_release }}\` |"
+            echo "| Kernel commit | \`${{ steps.build.outputs.kernel_commit }}\` |"
+            echo "| BakaSU version | \`${{ steps.build.outputs.ksu_version }}\` |"
+            echo "| BakaSU commit | \`${{ steps.build.outputs.bakasu_commit }}\` |"
+            echo "| SUSFS | \`${{ steps.build.outputs.susfs_version }}\` |"
+            echo "| Manager app | Must match BakaSU \`${{ steps.build.outputs.ksu_version }}\` (update after flashing) |"
+            echo "| Builder commit | \`${{ github.sha }}\` |"
+            echo ""
+            echo "**Before flashing:** on the phone, Settings → About phone → LineageOS version — its date should match the LineageOS build above. Do not trust the kernel version in the BakaSU manager if SUSFS/BRENE uname spoofing is on; it can show a fake string."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub Release with the ready zip
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_NAME: ${{ steps.build.outputs.zip_name }}
+          LOS_BUILD: ${{ steps.build.outputs.los_build }}
+          KERNEL_RELEASE: ${{ steps.build.outputs.kernel_release }}
+          KERNEL_COMMIT: ${{ steps.build.outputs.kernel_commit }}
+          KSU_VERSION: ${{ steps.build.outputs.ksu_version }}
+          BAKASU_COMMIT: ${{ steps.build.outputs.bakasu_commit }}
+          SUSFS_VERSION: ${{ steps.build.outputs.susfs_version }}
+          ZIP_SHA256: ${{ steps.build.outputs.zip_sha256 }}
+        run: |
+          KIND="plain"
+          if [ "${{ inputs.susfs }}" = "true" ]; then KIND="susfs"; fi
+          TAG="bakasu-${KSU_VERSION}-${KIND}-$(date +%Y%m%d)-g${KERNEL_COMMIT:0:12}"
+          TITLE="BakaSU ${KSU_VERSION} (${KIND}) for oscar - ${LOS_BUILD}"
+          NOTES="## What is inside this zip
+
+          | Item | Exact version |
+          |---|---|
+          | Zip file | \`${ZIP_NAME}\` |
+          | SHA256 | \`${ZIP_SHA256}\` |
+          | LineageOS build it matches | \`${LOS_BUILD}\` |
+          | Kernel | \`${KERNEL_RELEASE}\` |
+          | Kernel commit | \`${KERNEL_COMMIT}\` |
+          | BakaSU version | \`${KSU_VERSION}\` |
+          | BakaSU commit | \`${BAKASU_COMMIT}\` |
+          | SUSFS | \`${SUSFS_VERSION}\` |
+          | Manager app | Must match BakaSU \`${KSU_VERSION}\` (update after flashing) |
+          | Builder commit | \`${{ github.sha }}\` |
+
+          **Before flashing:** on the phone, Settings -> About phone ->
+          LineageOS version; its date should match the LineageOS build
+          above. Do not trust the kernel version in the BakaSU manager
+          if SUSFS/BRENE uname spoofing is on. Back up Boot in
+          OrangeFox first. Built with AI help - read the README
+          warning and understand the risk before using."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "out/$ZIP_NAME" "out/$ZIP_NAME.sha256" out/BUILD-INFO.txt --clobber
+          else
+            gh release create "$TAG" "out/$ZIP_NAME" "out/$ZIP_NAME.sha256" out/BUILD-INFO.txt \
+              --title "$TITLE" --notes "$NOTES"
+          fi
+          echo "Release published: $TAG" >> "$GITHUB_STEP_SUMMARY"
