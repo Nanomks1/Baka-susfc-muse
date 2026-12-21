@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       bakasu_ref:
-        description: "BakaSU version (commit ID). Leave empty to use the pinned one in build.sh"
+        description: "BakaSU commit ID. Empty = pinned 35309 (963810b7a14406599ced98b8d64107921b01a951). For v1.0.0 / 35341 paste 5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac. Full list: README, Pinned versions"
         required: false
         default: ""
       kernel_branch:
