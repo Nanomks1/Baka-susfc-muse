@@ -94,26 +94,45 @@ log "2/7 Downloading the LineageOS kernel ($KERNEL_BRANCH)"
 # oscar build shipped, from its official build manifest. Building
 # that exact commit is what makes the zip match the phone.
 TARGET_KERNEL_COMMIT="$KERNEL_COMMIT_PIN"
+LOS_BUILD="unknown (kernel commit was pinned manually)"
 if [ -z "$TARGET_KERNEL_COMMIT" ]; then
-  TARGET_KERNEL_COMMIT="$(python3 - <<'PYEOF' 2>/dev/null || true
+  DETECTED="$(python3 - <<'PYEOF' 2>/dev/null || true
 import json, re, urllib.request
 api = "https://download.lineageos.org/api/v2/devices/oscar/builds"
 builds = json.load(urllib.request.urlopen(api, timeout=30))
-latest = builds[0]
+candidates = [b for b in builds if str(b.get("version","")).startswith("24.")]
+if not candidates:
+    raise SystemExit("no LineageOS 24 oscar build found")
+latest = sorted(candidates, key=lambda b: b["date"], reverse=True)[0]
 manifest_url = [f["url"] for f in latest["files"]
                 if f["filename"] == "build-manifest.xml"][0]
 xml = urllib.request.urlopen(manifest_url, timeout=30).read().decode()
 m = re.search(r'android_kernel_realme_sm6375"[^>]*revision="([0-9a-f]{40})"', xml)
-print(m.group(1) if m else "")
+rom = [f["filename"] for f in latest["files"]
+       if f["filename"].endswith("-signed.zip")]
+print((m.group(1) if m else "") + "|" + (rom[0] if rom else latest["date"]))
 PYEOF
 )"
+  TARGET_KERNEL_COMMIT="${DETECTED%%|*}"
+  if [ -n "$TARGET_KERNEL_COMMIT" ]; then LOS_BUILD="${DETECTED#*|}"; fi
 fi
 if [ -n "$TARGET_KERNEL_COMMIT" ]; then
   echo "Building exact kernel commit: $TARGET_KERNEL_COMMIT"
 else
-  echo "WARNING: could not read the LineageOS build manifest;"
-  echo "falling back to the newest commit on $KERNEL_BRANCH."
-  echo "Check the kernel hash on the phone before flashing this zip!"
+  echo "ERROR: could not read the LineageOS build manifest, so the"
+  echo "exact kernel commit is unknown. Refusing to guess: a zip built"
+  echo "from the wrong commit can break Wi-Fi/camera on the phone."
+  echo "Try again later, or pin KERNEL_COMMIT_PIN to a known commit."
+  exit 1
+fi
+case "$TARGET_KERNEL_COMMIT" in
+  *[!0-9a-f]*|"")
+    echo "ERROR: kernel commit '$TARGET_KERNEL_COMMIT' is not a full commit ID."
+    exit 1 ;;
+esac
+if [ "${#TARGET_KERNEL_COMMIT}" -ne 40 ]; then
+  echo "ERROR: kernel commit must be the full 40-character ID."
+  exit 1
 fi
 if [ -d kernel/.git ]; then
   # Reuse an earlier download (faster reruns); reset it to a clean
@@ -157,9 +176,15 @@ log "3/7 Downloading BakaSU ($BAKASU_REF)"
 # Full history is needed: BakaSU's version number is calculated
 # from how many commits its repository has.
 if [ -d bakasu/.git ]; then
-  git -C bakasu fetch -q origin
+  git -C bakasu fetch -q --tags origin
 else
   git clone --filter=blob:none "$BAKASU_REPO" bakasu
+fi
+if ! git -C bakasu rev-parse -q --verify "$BAKASU_REF^{commit}" > /dev/null; then
+  echo "ERROR: BakaSU version '$BAKASU_REF' was not found."
+  echo "Use the full commit ID from a stable BakaSU release page"
+  echo "(40 characters), or leave the box empty for the pinned version."
+  exit 1
 fi
 if [ "$(git -C bakasu rev-parse HEAD)" = "$(git -C bakasu rev-parse "$BAKASU_REF^{commit}")" ]; then
   git -C bakasu checkout -q -- .
@@ -306,21 +331,66 @@ cp "$IMAGE" ak3-zip/Image
 # would make AnyKernel3 also flash vendor_boot (recovery). Never do that.
 if [ "$SUSFS" = 1 ]; then
   KERNEL_STRING="BakaSU $KSU_VERSION + SUSFS v2.4.0 TEST for oscar - LineageOS 24 - kernel $KERNEL_VERSION - $BUILD_DATE"
-  ZIP_NAME="BakaSU-SUSFS-oscar-LOS24-${KERNEL_VERSION}-${BUILD_DATE}-ksu${KSU_VERSION}.zip"
+  ZIP_NAME="BakaSU-SUSFS-oscar-LOS24-${KERNEL_VERSION}-g$(git -C kernel rev-parse --short=12 HEAD)-${BUILD_DATE}-ksu${KSU_VERSION}.zip"
 else
   KERNEL_STRING="BakaSU $KSU_VERSION for oscar - LineageOS 24 - kernel $KERNEL_VERSION - $BUILD_DATE"
-  ZIP_NAME="BakaSU-oscar-LOS24-${KERNEL_VERSION}-${BUILD_DATE}-ksu${KSU_VERSION}.zip"
+  ZIP_NAME="BakaSU-oscar-LOS24-${KERNEL_VERSION}-g$(git -C kernel rev-parse --short=12 HEAD)-${BUILD_DATE}-ksu${KSU_VERSION}.zip"
 fi
 sed -i "s|__KERNEL_STRING__|$KERNEL_STRING|" ak3-zip/anykernel.sh
 
 (cd ak3-zip && zip -r9 -q "$OUT_DIR/$ZIP_NAME" .)
+# Verify the finished zip before anyone flashes it: kernel Image and
+# installer only, device assert present, nothing that would make
+# AnyKernel3 touch vendor_boot/dtbo.
+ZIP_LIST="$(unzip -l "$OUT_DIR/$ZIP_NAME")"
+echo "$ZIP_LIST" | grep -q ' Image$' || { echo "ERROR: Image missing from zip"; exit 1; }
+if echo "$ZIP_LIST" | grep -qE ' (dtb|dtbo\.img|vendor_ramdisk|vendor_boot\.img)$'; then
+  echo "ERROR: dangerous extra file in zip - would touch other partitions"
+  exit 1
+fi
+grep -qx 'device.name1=oscar' ak3-zip/anykernel.sh || {
+  echo "ERROR: device assert missing from anykernel.sh"; exit 1; }
+grep -qx 'BLOCK=boot;' ak3-zip/anykernel.sh || {
+  echo "ERROR: installer is not boot-only"; exit 1; }
+echo "Zip contents verified: Image + installer, oscar assert, boot only."
 ZIP_SHA256="$(sha256sum "$OUT_DIR/$ZIP_NAME" | cut -d' ' -f1)"
 echo "$ZIP_SHA256  $ZIP_NAME" > "$OUT_DIR/$ZIP_NAME.sha256"
+
+if [ "$SUSFS" = 1 ]; then SUSFS_VERSION="v2.4.0"; else SUSFS_VERSION="off (plain build)"; fi
+cat > "$OUT_DIR/BUILD-INFO.txt" <<EOF
+BakaSU kernel zip for Realme 9 Pro 5G (oscar)
+==============================================
+Zip file:        $ZIP_NAME
+SHA256:          $ZIP_SHA256
+LineageOS build: $LOS_BUILD
+Kernel:          $EXPECTED_RELEASE
+Kernel commit:   $KERNEL_COMMIT
+BakaSU version:  $KSU_VERSION
+BakaSU commit:   $BAKASU_COMMIT
+SUSFS:           $SUSFS_VERSION
+Manager app:     must match BakaSU version $KSU_VERSION
+Built:           $BUILD_DATE
+Builder commit:  ${GITHUB_SHA:-local build}
+Compiler:        clang $CLANG_VERSION (same as LineageOS 24)
+Kernel config:   $KERNEL_DEFCONFIG + $KERNEL_CONFIG_FRAGMENT
+AnyKernel3:      $ANYKERNEL3_REF
+Device assert:   oscar only, writes boot partition only
+
+BEFORE FLASHING, CHECK THE MATCH:
+1. On the phone: Settings -> About phone -> LineageOS version.
+   Its date must match the LineageOS build named above, OR the
+   kernel commit must be the same as your current zip's.
+2. Do NOT trust the kernel version shown in the BakaSU manager
+   if SUSFS/BRENE uname spoofing is on - it can show a fake string.
+3. Manager app version must equal the BakaSU version above
+   (update manager AFTER flashing and rebooting).
+EOF
 
 log "Done"
 echo "Zip:        $OUT_DIR/$ZIP_NAME"
 echo "SHA256:     $ZIP_SHA256"
-echo "Kernel:     $KERNEL_VERSION (LineageOS commit $KERNEL_COMMIT)"
+echo "LineageOS:  $LOS_BUILD"
+echo "Kernel:     $EXPECTED_RELEASE (commit $KERNEL_COMMIT)"
 echo "BakaSU:     commit $BAKASU_COMMIT, version code $KSU_VERSION"
 if [ "$SUSFS" = 1 ]; then echo "SUSFS:      v2.4.0 (test build)"; else echo "SUSFS:      off (plain build)"; fi
 echo "Manager:    install the BakaSU manager app matching version $KSU_VERSION"
@@ -336,22 +406,8 @@ if [ -n "${GITHUB_OUTPUT:-}" ]; then
     echo "bakasu_commit=$BAKASU_COMMIT"
     echo "ksu_version=$KSU_VERSION"
     echo "susfs=$SUSFS"
+    echo "susfs_version=$SUSFS_VERSION"
+    echo "los_build=$LOS_BUILD"
+    echo "kernel_release=$EXPECTED_RELEASE"
   } >> "$GITHUB_OUTPUT"
-fi
-if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-  {
-    echo "## BakaSU kernel build finished"
-    echo ""
-    echo "| | |"
-    echo "|---|---|"
-    echo "| Zip | \`$ZIP_NAME\` |"
-    echo "| SHA256 | \`$ZIP_SHA256\` |"
-    echo "| Kernel | $KERNEL_VERSION (LineageOS \`$KERNEL_BRANCH\`, commit \`$KERNEL_COMMIT\`) |"
-    echo "| BakaSU | version code **$KSU_VERSION**, commit \`$BAKASU_COMMIT\` |"
-    if [ "$SUSFS" = 1 ]; then echo "| SUSFS | v2.4.0 (test build) |"; else echo "| SUSFS | off (plain build) |"; fi
-    echo "| Manager app | Must match BakaSU version $KSU_VERSION - see README |"
-    echo ""
-    echo "Flash the zip in OrangeFox. It only replaces the kernel inside"
-    echo "the boot partition - recovery (vendor_boot) is not touched."
-  } >> "$GITHUB_STEP_SUMMARY"
 fi

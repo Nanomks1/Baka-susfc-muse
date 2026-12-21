@@ -13,6 +13,21 @@ erased by an OTA or by this zip.
 No coding needed: GitHub Actions does the building. You tap
 **Run workflow**, wait, and download the zip.
 
+> **Built with AI help — read this first.** This project was
+> created with the help of an AI assistant (Muse, by Meta),
+> working with the repo owner, who is not a programmer. The AI
+> wrote the builder script, patches integration and documentation;
+> the owner tested every build on a real RMX3471 and approved each
+> step. That testing is real, but AI-written code can contain
+> mistakes that neither of us caught. Understand the risk before
+> using it: a bad kernel zip can bootloop your phone, break
+> Wi-Fi/camera/fingerprint, or — in the worst case with a wrong
+> file — leave it needing computer rescue. Always keep the rescue
+> kit (section 6), back up Boot in OrangeFox before flashing, and
+> never flash a zip you cannot verify against its summary table.
+> You use this entirely at your own risk; nobody guarantees it
+> works on your phone.
+
 > **Warning:** this is for oscar on LineageOS 24.0 only. Never flash a
 > generic GKI KernelSU/BakaSU zip on this phone — its kernel is
 > 5.4 non-GKI and needs this device-specific build. Never relock the
@@ -59,14 +74,31 @@ just because a new version exists.
 
 ---
 
-## 1. Put this on GitHub (one time only)
+## 1. Fork this repo and build your own
 
-1. Go to [github.com](https://github.com) and sign in.
-2. **+** (top right) → **New repository**. Name it e.g.
-   `oscar-bakasu-builder`. **Public** gives unlimited free Actions
-   minutes; private also works. Create it.
-3. Upload everything in this project, including the `.github`
-   folder, and commit.
+You do not need the owner's permission or files — build it yourself
+from your own fork, so you can read every line that runs:
+
+1. On this repository's GitHub page, click **Fork** (top right) →
+   **Create fork**. You now have your own copy under your account.
+2. In **your** fork, open the **Actions** tab. GitHub disables
+   workflows in forks by default: click the green
+   **"I understand my workflows, enable them"** button.
+3. Read `build.sh` and `.github/workflows/build.yml` before running
+   anything. They download the LineageOS kernel, BakaSU, AnyKernel3
+   and the clang compiler from the official sources listed under
+   "Sources and credits", and nothing else. No secrets or tokens
+   are needed; the workflow only reads code and uploads the zip
+   artifact to your own repo.
+4. Build with section 2 below. Public forks get unlimited free
+   Actions minutes; private repos have a monthly limit.
+5. When this upstream repo improves, use **Sync fork** on your fork
+   to pull the changes, then re-read the diff before building —
+   especially `build.sh`, `patches/` and `anykernel/anykernel.sh`.
+
+Building from your own fork means the zip on your phone was made
+by code you inspected, on your account. That is the safest way to
+use this project.
 
 ## 2. Build a kernel zip
 
@@ -89,8 +121,39 @@ just because a new version exists.
    SHA256, kernel commit and BakaSU version — check the SHA256
    matches before flashing.
 
-A build also runs automatically **every Tuesday** (after the weekly
-LineageOS release). The automatic build is always the plain build.
+There is **no automatic schedule**: builds run only when a person
+starts them, so every zip is a deliberate choice.
+
+**Releases:** with the **Publish a GitHub Release** box ticked
+(the default), the finished build is also published on the repo's
+**Releases** page: the ready-to-flash zip, its `.sha256`, and
+`BUILD-INFO.txt`, with release notes listing the exact LineageOS
+build, kernel commit, BakaSU version + commit, SUSFS version and
+SHA256 inside. That page is the permanent download location —
+Actions artifacts are deleted by GitHub after 90 days, Releases
+are not. Untick the box for a private test build that should not
+be published. The workflow declares `contents: write` permission
+for this one step; it only ever publishes to the repo it runs in
+(your fork), using GitHub's built-in token. No secrets needed.
+
+### How do I know the zip matches my phone?
+
+The run summary and `BUILD-INFO.txt` list the exact LineageOS build
+name, kernel release, kernel commit, BakaSU version + commit, and
+SUSFS version inside that zip. To compare with the phone:
+
+1. Phone: **Settings → About phone → LineageOS version**. Its date
+   should match the LineageOS build named in the summary
+   (for example `20261221` in both).
+2. If the dates differ, compare kernel commits instead: same kernel
+   commit as your current working zip = the zip still matches, even
+   across weekly builds. Different commit = rebuild before flashing.
+3. Do **not** trust the kernel version shown in the BakaSU manager
+   if SUSFS/BRENE uname spoofing is on — it can display a fake
+   string on purpose. The LineageOS version date in Settings is
+   the reliable check.
+4. Manager app version must equal the BakaSU version in the
+   summary. Update the manager after flashing and rebooting.
 
 ## 3. Install the matching BakaSU manager
 
@@ -177,7 +240,7 @@ detectors are stricter than real apps.
 | File | What it does |
 |---|---|
 | `build.sh` | The whole build: resolves the exact LineageOS kernel commit, downloads sources + compiler, adds BakaSU (and SUSFS if requested), compiles, packages the AnyKernel3 zip. Pinned versions at the top. |
-| `.github/workflows/build.yml` | GitHub Actions workflow: inputs, Tuesday schedule, artifact + summary upload. |
+| `.github/workflows/build.yml` | GitHub Actions workflow: inputs, artifact + summary upload. |
 | `patches/bakasu-manual-hooks.patch` | Kernel hooks BakaSU needs on this non-GKI kernel (plain build). |
 | `patches/susfs-5.4.patch` | SUSFS v2.4.0 kernel-side patch, backported for 5.4 (SUSFS build only). |
 | `patches/bakasu-susfs-inline-hooks.patch` | Hooks connecting BakaSU to SUSFS (SUSFS build only). |
@@ -234,10 +297,14 @@ Everything this project is built from, nothing hidden:
   a real app requires that layer.
 
 This project only packages other people's open-source work for one
-device. Kernel, BakaSU, SUSFS and AnyKernel3 remain under their own
-licenses (GPL-2.0 for the kernel and BakaSU kernel code). If you
-fork this for another device, change the device assert, defconfig,
-kernel source and patches — do not just rename it.
+device. The builder scripts and documentation in this repo are
+licensed under the **GNU General Public License v3.0** (see
+`LICENSE`). The components it downloads and builds keep their own
+licenses: the Linux kernel is GPL-2.0 (with the Linux syscall
+note), BakaSU is GPL-3.0, SUSFS and AnyKernel3 are GPL-family —
+read each project's own license before redistributing anything.
+If you fork this for another device, change the device assert,
+defconfig, kernel source and patches — do not just rename it.
 
 ## Status
 
