@@ -2,8 +2,8 @@
 # =====================================================================
 #  BakaSU kernel builder for Realme 9 Pro 5G (oscar) - LineageOS 24.0
 # =====================================================================
-#  Az: you normally never need to edit this file.
-#  The ONLY line you may want to change one day is BAKASU_REF below,
+#  You normally never need to edit this file.
+#  The only line you may want to change one day is BAKASU_REF below,
 #  when you want a newer BakaSU version. Everything else is pinned
 #  so the build is the same every time.
 # =====================================================================
@@ -28,7 +28,7 @@ KERNEL_BRANCH="${KERNEL_BRANCH:-lineage-24.0}"
 # build actually shipped, and builds exactly that one. This matters
 # because the branch can move ahead of the released build, and a zip
 # built from a newer commit will not match the phone. Only set this
-# if Muse tells you a specific commit ID to pin.
+# to build for an older LineageOS build than the latest.
 KERNEL_COMMIT_PIN="${KERNEL_COMMIT_PIN:-}"
 
 # SUSFS hiding layer: 0 = plain BakaSU (default, proven), 1 = BakaSU

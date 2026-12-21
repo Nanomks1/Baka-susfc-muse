@@ -4,10 +4,11 @@ This repository builds a flashable **BakaSU root kernel zip** for the
 Realme 9 Pro 5G (codename **oscar**, models RMX3471 / RMX3472) running
 **LineageOS 24.0** (Android 17).
 
-You flash the zip in OrangeFox after every LineageOS update to get root
-back. The zip only replaces the kernel inside the **boot** partition.
+You flash the zip after every LineageOS update to get root back —
+from a custom recovery, by `adb sideload`, or from Android with a
+kernel flasher app (section 4). The zip only replaces the kernel inside the **boot** partition.
 It never touches **vendor_boot** (where recovery lives on this phone),
-so OrangeFox stays safe. Apps, data, root settings and modules are not
+so your recovery stays safe. Apps, data, root settings and modules are not
 erased by an OTA or by this zip.
 
 No coding needed: GitHub Actions does the building. You tap
@@ -23,7 +24,7 @@ No coding needed: GitHub Actions does the building. You tap
 > using it: a bad kernel zip can bootloop your phone, break
 > Wi-Fi/camera/fingerprint, or — in the worst case with a wrong
 > file — leave it needing computer rescue. Always keep the rescue
-> kit (section 6), back up Boot in OrangeFox before flashing, and
+> kit (section 6), back up Boot before flashing, and
 > never flash a zip you cannot verify against its summary table.
 > You use this entirely at your own risk; nobody guarantees it
 > works on your phone.
@@ -164,27 +165,73 @@ for BakaSU v1.0.0). Get the manager from the official project,
 banner inside the manager **after** flashing the new kernel and
 rebooting. Uninstalling the manager does not remove root.
 
-## 4. Flashing after a LineageOS update (the routine)
+## 4. Flashing the zip (three ways)
 
-Prepare the zip **before** updating, never after.
+This is a standard AnyKernel3 zip. It can be flashed three ways.
+Only the first has been tested on oscar by this project's owner;
+the other two are how AnyKernel3 zips are normally flashed on
+other devices and are **untested on oscar** — if you use them,
+report back what happened.
 
-1. Run the builder (section 2) so a zip matching the new LineageOS
-   build is on the phone. Keep the previous proven zip too.
-2. Back up important data off the phone. In OrangeFox, back up the
-   **Boot** partition — that backup is your way back.
-3. Flash the LineageOS update in OrangeFox, with
-   "reflash OrangeFox after update" ticked if your OrangeFox offers
-   it (an OTA otherwise replaces OrangeFox with LineageOS recovery
-   on the new slot).
-4. Reboot to recovery (new slot), flash the BakaSU zip. Do not tick
-   any wipe, dm-verity or encryption options.
-5. Reboot to system. Manager should say **Working**. Check the
+**Prerequisites for all ways:** unlocked bootloader, LineageOS 24.0
+on oscar, a zip whose summary matches your LineageOS build
+(section 2), data backed up off the phone, and a rescue kit
+(section 6). Prepare the zip **before** a LineageOS update, never
+after. An OTA replaces the kernel (and the recovery on the new
+slot), so root is gone until you flash this zip again.
+
+### Way A — Custom recovery (OrangeFox / TWRP) — tested on oscar
+
+1. Back up the **Boot** partition in recovery. That backup is
+   your way back.
+2. Install the LineageOS update. If your recovery offers
+   "reflash recovery after update", use it — otherwise the OTA
+   replaces it with LineageOS recovery on the new slot.
+3. Reboot to recovery (new slot) → Install → choose the BakaSU
+   zip → swipe. Do not tick any wipe, dm-verity or encryption
+   options.
+4. Reboot to system. Manager should say **Working**. Check the
    basics: Wi-Fi, mobile data, camera, fingerprint, charging,
    sound, and any services you depend on.
-6. Refresh your rescue kit (section 6) with the stock images from
-   the new build.
 
-See `UPDATE-ROUTINE.md` for the full checklist version.
+### Way B — adb sideload from LineageOS recovery — untested on oscar
+
+No custom recovery needed; a computer with `adb` (Android
+platform-tools) is required.
+
+1. Reboot to LineageOS recovery → **Apply update** →
+   **Apply from ADB**.
+2. On the computer: `adb sideload BakaSU-....zip`
+3. LineageOS recovery will warn **"Signature verification
+   failed"** and ask whether to continue. That is expected for
+   add-on zips not signed with LineageOS's key — the LineageOS
+   wiki documents this prompt for add-ons and says to choose
+   **Continue**. Only continue if the filename and SHA256 match
+   the release notes exactly; for the LineageOS ROM zip itself, a
+   signature failure means stop and re-download.
+4. `adb` may stop around 47% with a "failed to read command"
+   message even on success — judge by the phone's screen, not the
+   computer.
+5. Reboot to system and check the basics as in Way A.
+   Note: this way has no Boot backup step, so keep the stock
+   `boot.img` from your exact build on the computer as rescue.
+
+### Way C — Kernel flasher app from Android — untested on oscar
+
+If the phone is already rooted, an app such as
+[Kernel Flasher](https://github.com/capntrips/KernelFlasher) can
+flash an AnyKernel3 zip from inside Android (grant it root,
+choose the zip, flash to the **active** slot, reboot). This is
+the method KernelSU's own installation guide describes for
+AnyKernel3 zips. For an OTA: install the update, do **not**
+reboot yet, flash the zip to the **inactive** slot with the app,
+then reboot — root survives the update in one go. Getting the
+slot choice wrong flashes the wrong slot, so if you are unsure,
+use Way A instead.
+
+Whichever way you used: refresh your rescue kit (section 6) with
+the stock images from the new LineageOS build. See
+`UPDATE-ROUTINE.md` for the checklist version.
 
 ## 5. Updating BakaSU itself
 
@@ -194,7 +241,7 @@ See `UPDATE-ROUTINE.md` for the full checklist version.
    copy the full commit ID from the commit page.
 3. Actions → Run workflow → paste it into **BakaSU version**, tick
    SUSFS if that is your daily build → Run.
-4. Download the zip, back up Boot in OrangeFox, flash, reboot.
+4. Download the zip, back up Boot, flash it (section 4), reboot.
 5. Then update the manager to the matching version (update banner
    in the app, or the release APK).
 6. Keep the previous zip + manager as fallback for about a week.
@@ -207,16 +254,21 @@ Keep copies on the phone **and** a computer:
 
 - Proven plain zip, and the SUSFS zip once it has proven itself
 - Matching manager APK
-- `OrangeFox-R12.0-Unofficial-oscar.img` (or your recovery image)
+- Your recovery image (for example `OrangeFox-R12.0-Unofficial-oscar.img`,
+  or the LineageOS `vendor_boot.img` if you use stock recovery)
 - Stock `boot.img`, `dtbo.img`, `vbmeta.img`, `vendor_boot.img`
   from the exact installed LineageOS build
 - Any module zips you rely on (for example BRENE)
 
 If the phone bootloops or hardware stops working after a flash:
-OrangeFox → restore the Boot backup, or reflash the previous proven
-zip. Data is not touched by any of this. If OrangeFox is gone
-(LineageOS recovery instead), flash the stock `boot.img` from your
-exact build with fastboot from a computer, then reinstall recovery.
+restore the Boot backup in your custom recovery, or reflash the
+previous proven zip by any method in section 4. Data is not
+touched by any of this. If custom recovery is gone (LineageOS
+recovery instead), flash the stock `boot.img` from your exact
+build with fastboot from a computer
+(`fastboot flash boot boot.img`), then reinstall recovery if you
+want it. Fastboot flashes images, not zips — never try to
+fastboot-flash this zip itself.
 
 ## 7. Hiding layers (optional, honest limits)
 
@@ -289,8 +341,10 @@ Everything this project is built from, nothing hidden:
 
 - [LineageOS 24.0](https://download.lineageos.org/devices/oscar/builds)
   for oscar — the ROM this kernel matches.
-- OrangeFox recovery (R12.0 unofficial oscar build) — flashes the
-  zip and holds the boot backup.
+- A recovery: OrangeFox (R12.0 unofficial oscar build, tested by
+  the owner), TWRP, or stock LineageOS recovery via adb sideload.
+- Optional, for flashing from Android:
+  [Kernel Flasher](https://github.com/capntrips/KernelFlasher).
 - Optional hiding module: [BRENE](https://github.com/rrr333nnn333/BRENE)
   by rrr333nnn333 (v0.0.78 supports SUSFS 2.4.0).
 - Optional app-list hiding: HMA-OSS plus a Zygisk module, only if
