@@ -38,6 +38,21 @@ No coding needed: GitHub Actions does the building. You tap
 
 ---
 
+## Pinned versions (updated regularly)
+
+This table is the single place to check what the builder currently
+uses. When a pin changes, this table, `build.sh` and the Run
+workflow screen text are updated together.
+
+| Component | Pinned version | Commit |
+|---|---|---|
+| BakaSU (default, empty box) | 35309 | `963810b7a14406599ced98b8d64107921b01a951` |
+| BakaSU latest stable (paste to use) | v1.0.0 / 35341 | `5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac` |
+| SUSFS (ticked build) | v2.4.0 | backport patch in `patches/` |
+| LineageOS kernel | auto-detected | exact commit of latest oscar build |
+| AnyKernel3 | pinned | `41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1` |
+| Compiler | clang r596125 | same as LineageOS 24 |
+
 ## How the matching works (the important idea)
 
 A kernel zip only works if it matches the LineageOS build on the
