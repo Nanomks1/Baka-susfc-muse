@@ -6,8 +6,16 @@ name: Build BakaSU kernel zip
 on:
   workflow_dispatch:
     inputs:
+      bakasu_version:
+        description: "BakaSU version: pinned = proven 35309, latest-stable = newest stable release (auto-detected)"
+        required: false
+        type: choice
+        options:
+          - pinned
+          - latest-stable
+        default: pinned
       bakasu_ref:
-        description: "BakaSU commit ID. Empty = pinned 35309 (963810b7a14406599ced98b8d64107921b01a951). For v1.0.0 / 35341 paste 5a0e8dd6cbfe62690d8060a3c3e98d35fe686eac. Full list: README, Pinned versions"
+        description: "Custom BakaSU commit ID (optional, overrides the choice above). Full list: README, Pinned versions"
         required: false
         default: ""
       kernel_branch:
@@ -18,11 +26,15 @@ on:
         description: "Exact kernel commit ID. Leave empty: builder auto-detects it from the latest LineageOS build"
         required: false
         default: ""
-      susfs:
-        description: "SUSFS hiding layer (test build). Leave unticked for the normal plain build"
+      build_type:
+        description: "Build type: plain, susfs, or both in one run"
         required: false
-        type: boolean
-        default: false
+        type: choice
+        options:
+          - plain
+          - susfs
+          - both
+        default: plain
       publish_release:
         description: "Publish a GitHub Release with the ready zip (permanent download page)"
         required: false
@@ -41,6 +53,10 @@ concurrency:
 
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        susfs: ${{ fromJSON(inputs.build_type == 'both' && '[0, 1]' || inputs.build_type == 'susfs' && '[1]' || '[0]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -63,9 +79,10 @@ jobs:
         id: build
         env:
           BAKASU_REF: ${{ inputs.bakasu_ref }}
+          BAKASU_VERSION_MODE: ${{ inputs.bakasu_version }}
           KERNEL_BRANCH: ${{ inputs.kernel_branch || 'lineage-24.0' }}
           KERNEL_COMMIT_PIN: ${{ inputs.kernel_commit_pin }}
-          SUSFS: ${{ inputs.susfs && '1' || '0' }}
+          SUSFS: ${{ matrix.susfs }}
         run: |
           # An empty BAKASU_REF means "use the pinned version in build.sh".
           if [ -z "$BAKASU_REF" ]; then unset BAKASU_REF; fi
@@ -117,8 +134,8 @@ jobs:
           ZIP_SHA256: ${{ steps.build.outputs.zip_sha256 }}
         run: |
           KIND="plain"
-          if [ "${{ inputs.susfs }}" = "true" ]; then KIND="susfs"; fi
-          TAG="bakasu-${KSU_VERSION}-${KIND}-$(date +%Y%m%d)-g${KERNEL_COMMIT:0:12}"
+          if [ "${{ matrix.susfs }}" = "1" ]; then KIND="susfs"; fi
+          TAG="bakasu-${KSU_VERSION}-${KIND}-$(date +%Y%m%d)-g${KERNEL_COMMIT:0:12}-run${{ github.run_number }}"
           TITLE="BakaSU ${KSU_VERSION} (${KIND}) for oscar - ${LOS_BUILD}"
           NOTES="## What is inside this zip
 
@@ -132,7 +149,7 @@ jobs:
           | BakaSU version | \`${KSU_VERSION}\` |
           | BakaSU commit | \`${BAKASU_COMMIT}\` |
           | SUSFS | \`${SUSFS_VERSION}\` |
-          | Manager app | Must match BakaSU \`${KSU_VERSION}\` (update after flashing) |
+          | Manager app | Must match BakaSU \`${KSU_VERSION}\` (update after flashing): https://github.com/Baka-SU/BakaSU/releases |
           | Builder commit | \`${{ github.sha }}\` |
 
           **Before flashing:** on the phone, Settings -> About phone ->
