@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Get the builder files
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install build tools
         run: |
