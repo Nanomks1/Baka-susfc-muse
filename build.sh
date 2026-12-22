@@ -1,59 +1,34 @@
 #!/usr/bin/env bash
-# =====================================================================
-#  BakaSU kernel builder for Realme 9 Pro 5G (oscar) - LineageOS 24.0
-# =====================================================================
-#  You normally never need to edit this file.
-#  The only line you may want to change one day is BAKASU_REF below,
-#  when you want a newer BakaSU version. Everything else is pinned
-#  so the build is the same every time.
-# =====================================================================
+# BakaSU kernel builder for Realme 9 Pro 5G (oscar), LineageOS 24.0.
+# Pinned versions below; see README "Pinned versions".
+# IMPORTANT: if you change a pin, update README and the workflow
+# screen text in the same commit, so they never disagree.
 
 set -euo pipefail
 
-# ---------------------------------------------------------------------
-#  PINNED VERSIONS  (the only section that matters)
-# ---------------------------------------------------------------------
-# BakaSU version to build. This is a commit ID from
-# https://github.com/Baka-SU/BakaSU  (main branch, 2026-12-15).
-# To update BakaSU later, replace this ID with a newer commit ID
-# from that page. The manager app must match this version - see README.
-BAKASU_REF="${BAKASU_REF:-963810b7a14406599ced98b8d64107921b01a951}"
+BAKASU_PINNED_REF="963810b7a14406599ced98b8d64107921b01a951"
+BAKASU_VERSION_MODE="${BAKASU_VERSION_MODE:-pinned}"
+BAKASU_REF="${BAKASU_REF:-}"
 
-# LineageOS kernel branch for this phone. Leave as lineage-24.0
-# unless you move to a newer LineageOS version.
 KERNEL_BRANCH="${KERNEL_BRANCH:-lineage-24.0}"
 
-# Exact kernel commit to build. Leave empty (the normal case):
-# the builder asks LineageOS which kernel commit its LATEST oscar
-# build actually shipped, and builds exactly that one. This matters
-# because the branch can move ahead of the released build, and a zip
-# built from a newer commit will not match the phone. Only set this
-# to build for an older LineageOS build than the latest.
 KERNEL_COMMIT_PIN="${KERNEL_COMMIT_PIN:-}"
 
-# SUSFS hiding layer: 0 = plain BakaSU (default, proven), 1 = BakaSU
-# + SUSFS v2.4.0 test build. On GitHub you pick this with the
-# "SUSFS" tick box when running the workflow; you never edit it here.
 SUSFS="${SUSFS:-0}"
 case "$SUSFS" in
   0|1) ;;
   *) echo "ERROR: SUSFS must be 0 or 1 (got: $SUSFS)"; exit 1 ;;
 esac
 
-# Where the sources come from (do not change).
 KERNEL_REPO="https://github.com/LineageOS/android_kernel_realme_sm6375.git"
 BAKASU_REPO="https://github.com/Baka-SU/BakaSU.git"
 ANYKERNEL3_REPO="https://github.com/osm0sis/AnyKernel3.git"
 ANYKERNEL3_REF="41f04bdb4ee30a44e429c2c1131d5e8bb32b15f1"
 
-# Compiler: the exact clang LineageOS 24 itself uses to build this
-# kernel (platform clang r596125, from Google's prebuilt repo).
 CLANG_VERSION="r596125"
 CLANG_BRANCH="main-kernel"
 CLANG_REPO="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86"
 
-# Phone kernel configuration, exactly as LineageOS builds it
-# (from device/realme/sm6375-common BoardConfigCommon.mk).
 KERNEL_DEFCONFIG="vendor/holi-qgki_defconfig"
 KERNEL_CONFIG_FRAGMENT="vendor/debugfs.config"
 # ---------------------------------------------------------------------
@@ -90,9 +65,6 @@ clang --version | head -1
 # ---------------------------------------------------------------------
 log "2/7 Downloading the LineageOS kernel ($KERNEL_BRANCH)"
 # ---------------------------------------------------------------------
-# Work out the exact kernel commit the latest released LineageOS
-# oscar build shipped, from its official build manifest. Building
-# that exact commit is what makes the zip match the phone.
 TARGET_KERNEL_COMMIT="$KERNEL_COMMIT_PIN"
 LOS_BUILD="unknown (kernel commit was pinned manually)"
 if [ -z "$TARGET_KERNEL_COMMIT" ]; then
@@ -135,8 +107,6 @@ if [ "${#TARGET_KERNEL_COMMIT}" -ne 40 ]; then
   exit 1
 fi
 if [ -d kernel/.git ]; then
-  # Reuse an earlier download (faster reruns); reset it to a clean
-  # state but keep kernel/out so recompiling is incremental.
   if [ -n "$TARGET_KERNEL_COMMIT" ]; then
     git -C kernel fetch --depth 1 origin "$TARGET_KERNEL_COMMIT"
   else
@@ -159,22 +129,32 @@ fi
 KERNEL_COMMIT="$(git -C kernel rev-parse HEAD)"
 KERNEL_VERSION="$(make -s -C kernel kernelversion 2>/dev/null || echo unknown)"
 echo "Kernel: $KERNEL_VERSION at commit $KERNEL_COMMIT"
-# CRITICAL for vendor modules: LineageOS stamps its kernel version as
-# e.g. 5.4.302-qgki-g22bfaae83596 (the -g<hash> is the kernel commit),
-# and the vendor_dlkm modules on the phone refuse to load if our
-# kernel's version string differs by even one character. Our tree is
-# "dirty" (BakaSU patch), which would normally append -dirty and
-# break Wi-Fi/camera/etc. Pinning .scmversion makes our version
-# string identical to the LineageOS build from the same commit.
 echo "-g$(git -C kernel rev-parse --short=12 HEAD)" > kernel/.scmversion
 EXPECTED_RELEASE="${KERNEL_VERSION}-qgki-g$(git -C kernel rev-parse --short=12 HEAD)"
 echo "Kernel release string will be: $EXPECTED_RELEASE"
 
 # ---------------------------------------------------------------------
+if [ -z "$BAKASU_REF" ]; then
+  if [ "$BAKASU_VERSION_MODE" = "latest-stable" ]; then
+    BAKASU_REF="$(python3 - <<'PYEOF' 2>/dev/null || true
+import json, urllib.request
+api = "https://api.github.com/repos/Baka-SU/BakaSU/releases/latest"
+rel = json.load(urllib.request.urlopen(api, timeout=30))
+print(rel["tag_name"])
+PYEOF
+)"
+    if [ -z "$BAKASU_REF" ]; then
+      echo "ERROR: could not read the latest stable BakaSU release."
+      echo "Refusing to guess. Try again, or use the pinned version."
+      exit 1
+    fi
+    echo "Latest stable BakaSU release: $BAKASU_REF"
+  else
+    BAKASU_REF="$BAKASU_PINNED_REF"
+  fi
+fi
 log "3/7 Downloading BakaSU ($BAKASU_REF)"
 # ---------------------------------------------------------------------
-# Full history is needed: BakaSU's version number is calculated
-# from how many commits its repository has.
 if [ -d bakasu/.git ]; then
   git -C bakasu fetch -q --tags origin
 else
@@ -206,8 +186,6 @@ fi
 # ---------------------------------------------------------------------
 cd kernel
 if [ "$SUSFS" = 1 ]; then
-  # SUSFS kernel-side patch first, then the inline hooks that call
-  # BakaSU from inside the SUSFS-hooked code paths.
   git apply "$REPO_DIR/patches/susfs-5.4.patch"
   git apply "$REPO_DIR/patches/bakasu-susfs-inline-hooks.patch"
 else
@@ -237,8 +215,6 @@ MAKE_ARGS=(
   CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
 )
 make -C kernel "${MAKE_ARGS[@]}" "$KERNEL_DEFCONFIG"
-# Merge LineageOS's extra fragment, then the BakaSU fragment
-# (plain or SUSFS variant).
 if [ "$SUSFS" = 1 ]; then
   BAKASU_CONFIG="$REPO_DIR/config/bakasu-susfs.config"
 else
@@ -249,7 +225,6 @@ kernel/scripts/kconfig/merge_config.sh -m -O kernel/out kernel/out/.config \
   "$BAKASU_CONFIG"
 make -C kernel "${MAKE_ARGS[@]}" olddefconfig
 
-# Safety checks: refuse to build if the config is not what we expect.
 for opt in CONFIG_KSU=y CONFIG_KALLSYMS_ALL=y \
            'CONFIG_LOCALVERSION="-qgki"'; do
   grep -qx "$opt" kernel/out/.config || { echo "ERROR: $opt missing from .config"; exit 1; }
@@ -270,9 +245,6 @@ else
   echo "Config OK: BakaSU manual hooks on, SUSFS off."
 fi
 
-# BakaSU builds a small preinit runner against the kernel's UAPI
-# headers. Install them now, explicitly, so that step cannot race
-# with the main compile and silently disable preinit.
 make -C kernel "${MAKE_ARGS[@]}" headers_install \
   INSTALL_HDR_PATH="$WORK_DIR/kernel/out/usr" > /dev/null
 [ -f kernel/out/usr/include/linux/unistd.h ] || {
@@ -281,23 +253,15 @@ make -C kernel "${MAKE_ARGS[@]}" headers_install \
 # ---------------------------------------------------------------------
 log "6/7 Building the kernel (this takes a while)"
 # ---------------------------------------------------------------------
-# Image = the kernel itself. dtbs = device trees (built to prove they
-# compile; they are NOT put in the zip - the ones already on the
-# phone stay). modules = vendor drivers (built to prove they still
-# match this kernel; also not put in the zip).
 make -C kernel "${MAKE_ARGS[@]}" -j"$JOBS" Image dtbs modules
 
 IMAGE="$WORK_DIR/kernel/out/arch/arm64/boot/Image"
 [ -f "$IMAGE" ] || { echo "ERROR: Image was not produced"; exit 1; }
 file "$IMAGE" || true
 strings "$IMAGE" | grep -m1 'Linux version [0-9]' || true
-# Note: no grep -q here - with pipefail, grep -q closing the pipe
-# early would make strings die with SIGPIPE and fail the check.
 if ! strings "$IMAGE" | grep -iE 'kernelsu|bakasu' > /dev/null; then
   echo "ERROR: BakaSU strings not found in Image - integration failed"; exit 1
 fi
-# Show the module version string: vendor modules on the phone must
-# have this exact vermagic or they will refuse to load.
 ACTUAL_RELEASE="$(cat kernel/out/include/config/kernel.release)"
 echo "Kernel release: $ACTUAL_RELEASE"
 if [ "$ACTUAL_RELEASE" != "$EXPECTED_RELEASE" ]; then
@@ -326,9 +290,8 @@ mkdir ak3-zip
 cp -r AnyKernel3/META-INF AnyKernel3/tools ak3-zip/
 cp "$REPO_DIR/anykernel/anykernel.sh" ak3-zip/
 cp "$IMAGE" ak3-zip/Image
-# IMPORTANT: the zip must contain ONLY the kernel Image besides the
-# installer. Adding files named dtb, dtbo.img or vendor_ramdisk
-# would make AnyKernel3 also flash vendor_boot (recovery). Never do that.
+# IMPORTANT: zip must contain only Image + installer. Extra dtb/
+# vendor_ramdisk files would make AnyKernel3 flash vendor_boot.
 if [ "$SUSFS" = 1 ]; then
   KERNEL_STRING="BakaSU $KSU_VERSION + SUSFS v2.4.0 TEST for oscar - LineageOS 24 - kernel $KERNEL_VERSION - $BUILD_DATE"
   ZIP_NAME="BakaSU-SUSFS-oscar-LOS24-${KERNEL_VERSION}-g$(git -C kernel rev-parse --short=12 HEAD)-${BUILD_DATE}-ksu${KSU_VERSION}.zip"
@@ -339,9 +302,6 @@ fi
 sed -i "s|__KERNEL_STRING__|$KERNEL_STRING|" ak3-zip/anykernel.sh
 
 (cd ak3-zip && zip -r9 -q "$OUT_DIR/$ZIP_NAME" .)
-# Verify the finished zip before anyone flashes it: kernel Image and
-# installer only, device assert present, nothing that would make
-# AnyKernel3 touch vendor_boot/dtbo.
 ZIP_LIST="$(unzip -l "$OUT_DIR/$ZIP_NAME")"
 echo "$ZIP_LIST" | grep -q ' Image$' || { echo "ERROR: Image missing from zip"; exit 1; }
 if echo "$ZIP_LIST" | grep -qE ' (dtb|dtbo\.img|vendor_ramdisk|vendor_boot\.img)$'; then
@@ -396,7 +356,6 @@ if [ "$SUSFS" = 1 ]; then echo "SUSFS:      v2.4.0 (test build)"; else echo "SUS
 echo "Manager:    install the BakaSU manager app matching version $KSU_VERSION"
 echo "            (see README.md - nightly CI build or latest release)"
 
-# Machine-readable outputs for GitHub Actions.
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   {
     echo "zip_name=$ZIP_NAME"

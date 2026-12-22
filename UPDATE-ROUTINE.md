@@ -19,7 +19,7 @@ Refresh the stock images every time you move to a new LineageOS build.
 ## LineageOS weekly update
 
 1. Do NOT install the OTA yet.
-2. Run the builder (Actions → Run workflow, tick SUSFS if that is
+2. Run the builder (Actions → Run workflow, choose susfs or both if that is
    your daily build). It automatically builds the exact kernel
    commit the latest LineageOS build shipped — no guessing.
 3. Download the new zip to the phone. Keep the old zip too.
