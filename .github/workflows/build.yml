@@ -70,7 +70,7 @@ jobs:
 
       # The compiler download is big, so keep it between runs.
       - name: Cache the compiler
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: work/toolchain
           key: clang-r596125
